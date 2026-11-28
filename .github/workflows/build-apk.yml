@@ -34,11 +34,9 @@ jobs:
           mkdir -p project
           unzip -o "$ZIP_FILE" -d project
 
-          echo "Checking Android project..."
-          find project -maxdepth 3 -type f
-
           if [ ! -f project/settings.gradle.kts ] && [ ! -f project/settings.gradle ]; then
             echo "ERROR: Gradle settings file not found!"
+            find project -maxdepth 3 -type f
             exit 1
           fi
 
@@ -51,39 +49,42 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '9.3.1'
 
-      - name: Install Android SDK
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y android-sdk
-          echo "ANDROID_HOME=/usr/lib/android-sdk" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=/usr/lib/android-sdk" >> $GITHUB_ENV
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Accept Android SDK Licenses
+      - name: Install Android SDK packages
         run: |
-          yes | sudo /usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36.1" \
+            "build-tools;36.0.0"
+
+          yes | sdkmanager --licenses
 
       - name: Build APK
         run: |
-          gradle -p project assembleDebug --stacktrace
+          gradle -p project assembleDebug --stacktrace --no-daemon
 
       - name: Locate APK
+        id: locate-apk
         run: |
-          APK=$(find project -type f -name "*.apk" | head -1)
+          APK=$(find project -type f -path "*/build/outputs/apk/debug/*.apk" | head -1)
 
           if [ -z "$APK" ]; then
             echo "ERROR: APK was not generated!"
+            find project -type f -name "*.apk"
             exit 1
           fi
 
           echo "APK found: $APK"
-          echo "APK_PATH=$APK" >> $GITHUB_ENV
+          echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: KolaSub-APK
-          path: ${{ env.APK_PATH }}
+          path: ${{ steps.locate-apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 7
