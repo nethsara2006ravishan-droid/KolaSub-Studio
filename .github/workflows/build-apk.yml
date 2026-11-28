@@ -27,7 +27,7 @@ jobs:
           fi
 
           echo "Found ZIP: $ZIP_FILE"
-          echo "ZIP_FILE=$ZIP_FILE" >> $GITHUB_ENV
+          echo "ZIP_FILE=$ZIP_FILE" >> "$GITHUB_ENV"
 
       - name: Extract Android project
         run: |
@@ -52,16 +52,17 @@ jobs:
           gradle-version: '9.3.1'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK Packages
         run: |
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36.1" \
             "build-tools;36.0.0"
-
-          yes | sdkmanager --licenses
 
       - name: Build APK
         run: |
