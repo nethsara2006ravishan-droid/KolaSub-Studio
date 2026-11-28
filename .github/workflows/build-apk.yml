@@ -2,6 +2,9 @@ name: KolaSub APK Builder
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -16,10 +19,10 @@ jobs:
 
       - name: Find Android ZIP
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -1)
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "Android project ZIP not found!"
+            echo "ERROR: Android project ZIP not found!"
             exit 1
           fi
 
@@ -31,9 +34,11 @@ jobs:
           mkdir -p project
           unzip -o "$ZIP_FILE" -d project
 
-          if [ ! -f project/settings.gradle.kts ]; then
-            echo "settings.gradle.kts not found!"
-            find project -maxdepth 3 -type f
+          echo "Checking Android project..."
+          find project -maxdepth 3 -type f
+
+          if [ ! -f project/settings.gradle.kts ] && [ ! -f project/settings.gradle ]; then
+            echo "ERROR: Gradle settings file not found!"
             exit 1
           fi
 
@@ -42,27 +47,38 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.3.1'
+          gradle-version: '8.10.2'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Build Debug APK
+      - name: Build APK
         run: |
           gradle -p project assembleDebug --stacktrace
 
-      - name: Find APK
+      - name: Locate APK
         run: |
+          echo "Searching for APK..."
           find project -type f -name "*.apk"
+
+          APK=$(find project -type f -name "*.apk" | head -1)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK was not generated!"
+            exit 1
+          fi
+
+          echo "APK found: $APK"
+          echo "APK_PATH=$APK" >> $GITHUB_ENV
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: KolaSub-APK
-          path: project/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.APK_PATH }}
           if-no-files-found: error
+          retention-days: 7
