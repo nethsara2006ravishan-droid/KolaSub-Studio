@@ -26,7 +26,6 @@ jobs:
             exit 1
           fi
 
-          echo "Found ZIP: $ZIP_FILE"
           echo "ZIP_FILE=$ZIP_FILE" >> "$GITHUB_ENV"
 
       - name: Extract Android project
@@ -36,7 +35,6 @@ jobs:
 
           if [ ! -f project/settings.gradle.kts ] && [ ! -f project/settings.gradle ]; then
             echo "ERROR: Gradle settings file not found!"
-            find project -maxdepth 3 -type f
             exit 1
           fi
 
@@ -64,14 +62,33 @@ jobs:
             "platforms;android-36.1" \
             "build-tools;36.0.0"
 
+      # FIX: Generate missing Debug Keystore
+      - name: Generate Debug Keystore
+        run: |
+          keytool -genkeypair \
+            -v \
+            -keystore project/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          echo "Debug Keystore generated successfully!"
+
       - name: Build APK
         run: |
-          gradle -p project assembleDebug --stacktrace --no-daemon
+          gradle -p project assembleDebug \
+            --stacktrace \
+            --no-daemon
 
       - name: Locate APK
         id: locate-apk
         run: |
-          APK=$(find project -type f -path "*/build/outputs/apk/debug/*.apk" | head -1)
+          APK=$(find project -type f \
+            -path "*/build/outputs/apk/debug/*.apk" | head -1)
 
           if [ -z "$APK" ]; then
             echo "ERROR: APK was not generated!"
