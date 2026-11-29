@@ -53,6 +53,26 @@ jobs:
         run: |
           yes | sdkmanager --licenses || true
 
+      - name: Generate Debug Keystore
+        run: |
+          keytool -genkeypair \
+            -v \
+            -keystore project/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          if [ ! -f project/debug.keystore ]; then
+            echo "ERROR: Debug keystore generation failed!"
+            exit 1
+          fi
+
+          echo "Debug keystore generated successfully!"
+
       - name: Fix KSP Version
         run: |
           python3 <<'PY'
@@ -77,7 +97,7 @@ jobs:
                   raise SystemExit("ERROR: KSP version entry not found!")
 
               file.write_text(updated, encoding="utf-8")
-              print("Updated KSP version:", file)
+              print("Updated KSP:", file)
 
           PY
 
