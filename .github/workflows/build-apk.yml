@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: kolasub-android-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,25 +22,29 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Find Android ZIP
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+          ZIP_FILE="KolaSub_Studio_FontSize_Fixed_Models_Updated.zip"
 
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Android project ZIP not found!"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Android ZIP not found!"
+            find . -maxdepth 1 -type f -iname "*.zip"
             exit 1
           fi
 
-          echo "ZIP_FILE=$ZIP_FILE" >> $GITHUB_ENV
+          echo "ZIP_FILE=$ZIP_FILE" >> "$GITHUB_ENV"
 
-      - name: Extract Android project
+      - name: Extract Android Project
         run: |
           mkdir -p project
           unzip -o "$ZIP_FILE" -d project
 
-          if [ ! -f project/settings.gradle.kts ] && [ ! -f project/settings.gradle ]; then
-            echo "ERROR: Gradle settings file not found!"
-            exit 1
-          fi
+          test -f project/settings.gradle.kts
+          test -f project/build.gradle.kts
+          test -f project/app/build.gradle.kts
+          test -f project/gradle/libs.versions.toml
+
+          echo "Android project extracted successfully!"
 
       - name: Setup Java 17
         uses: actions/setup-java@v5
@@ -44,10 +52,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
+
+      - name: Install Android SDK
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "platforms;android-36-ext1" \
+            "build-tools;36.0.0"
 
       - name: Accept Android SDK Licenses
         run: |
@@ -66,103 +85,39 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-          if [ ! -f project/debug.keystore ]; then
-            echo "ERROR: Debug keystore generation failed!"
-            exit 1
-          fi
-
-          echo "Debug keystore generated successfully!"
-
-      - name: Fix KSP Version
+      - name: Verify Project Configuration
         run: |
-          python3 <<'PY'
-          from pathlib import Path
-          import re
+          echo "Gradle:"
+          cat project/gradle/wrapper/gradle-wrapper.properties
 
-          files = list(Path("project").rglob("libs.versions.toml"))
+          echo "KSP:"
+          grep googleDevtoolsKsp project/gradle/libs.versions.toml
 
-          if not files:
-              raise SystemExit("ERROR: libs.versions.toml not found!")
-
-          for file in files:
-              code = file.read_text(encoding="utf-8")
-
-              updated, count = re.subn(
-                  r'(?m)^(\s*googleDevtoolsKsp\s*=\s*)"[^"]+"',
-                  r'\g<1>"2.3.12"',
-                  code
-              )
-
-              if count == 0:
-                  raise SystemExit("ERROR: KSP version entry not found!")
-
-              file.write_text(updated, encoding="utf-8")
-              print("Updated KSP:", file)
-
-          PY
-
-      - name: Fix OutlinedTextField Import
-        run: |
-          python3 <<'PY'
-          from pathlib import Path
-
-          files = list(Path("project").rglob("AiSettingsScreen.kt"))
-
-          if not files:
-              raise SystemExit("ERROR: AiSettingsScreen.kt not found!")
-
-          for file in files:
-              code = file.read_text(encoding="utf-8")
-
-              required = "import androidx.compose.material3.OutlinedTextField"
-
-              if required not in code:
-                  lines = code.splitlines()
-
-                  package_index = next(
-                      (i for i, line in enumerate(lines)
-                       if line.startswith("package ")),
-                      None
-                  )
-
-                  if package_index is None:
-                      raise SystemExit("ERROR: Package declaration not found!")
-
-                  lines.insert(package_index + 1, "")
-                  lines.insert(package_index + 2, required)
-
-                  file.write_text(
-                      "\n".join(lines) + "\n",
-                      encoding="utf-8"
-                  )
-
-              print("Checked:", file)
-
-          PY
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+          echo "Android SDK:"
+          grep -n compileSdk project/app/build.gradle.kts
 
       - name: Build APK
         run: |
-          if [ -f project/gradlew ]; then
-            chmod +x project/gradlew
-            cd project
-            ./gradlew clean assembleDebug --no-daemon --stacktrace
-          else
-            gradle -p project clean assembleDebug --no-daemon --stacktrace
-          fi
+          cd project
+
+          gradle clean assembleDebug \
+            --no-daemon \
+            --stacktrace
 
       - name: Locate APK
         run: |
-          APK=$(find project -type f -name "*debug.apk" | head -n 1)
+          APK=$(find project/app/build/outputs/apk \
+            -type f -name "*.apk" | head -n 1)
 
           if [ -z "$APK" ]; then
             echo "ERROR: APK was not generated!"
             exit 1
           fi
 
-          echo "APK_PATH=$APK" >> $GITHUB_ENV
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+
+          echo "APK successfully generated!"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
